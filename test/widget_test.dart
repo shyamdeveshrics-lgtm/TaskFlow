@@ -1,15 +1,47 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 import 'package:taskflow/app/taskflow_app.dart';
+import 'package:taskflow/core/theme/app_theme.dart';
+import 'package:taskflow/features/auth/presentation/providers/auth_provider.dart';
+import 'package:taskflow/features/home/presentation/screens/home_screen.dart';
 
 void main() {
+  setUp(() {
+    SharedPreferences.setMockInitialValues({});
+  });
+
   testWidgets(
-    'HomeScreen supports adding, completing, and swipe-deleting tasks with dynamic progress',
+    'TaskFlowApp shows LoginScreen when user is signed out',
     (WidgetTester tester) async {
       await tester.pumpWidget(
-        const ProviderScope(
-          child: TaskFlowApp(),
+        ProviderScope(
+          overrides: [
+            authStateProvider.overrideWith((ref) => Stream.value(null)),
+          ],
+          child: const TaskFlowApp(),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      expect(find.text('Welcome to TaskFlow'), findsOneWidget);
+      expect(find.text('Continue with Google'), findsOneWidget);
+    },
+  );
+
+  testWidgets(
+    'HomeScreen supports adding with description/priority, editing, completing, and deleting tasks',
+    (WidgetTester tester) async {
+      await tester.pumpWidget(
+        ProviderScope(
+          overrides: [
+            authStateProvider.overrideWith((ref) => Stream.value(null)),
+          ],
+          child: MaterialApp(
+            theme: AppTheme.lightTheme,
+            home: const HomeScreen(),
+          ),
         ),
       );
       await tester.pumpAndSettle();
@@ -20,9 +52,19 @@ void main() {
       expect(find.text('40%'), findsOneWidget);
 
       // Tapping an incomplete task marks it complete and updates progress.
+      await tester.scrollUntilVisible(
+        find.text('30-minute afternoon walk'),
+        150,
+      );
+      await tester.pumpAndSettle();
       await tester.tap(find.text('30-minute afternoon walk'));
       await tester.pumpAndSettle();
 
+      await tester.scrollUntilVisible(
+        find.text('3 of 5 tasks done'),
+        -150,
+      );
+      await tester.pumpAndSettle();
       expect(find.text('3 of 5 tasks done'), findsOneWidget);
       expect(find.text('60%'), findsOneWidget);
 
@@ -34,20 +76,43 @@ void main() {
       await tester.pumpAndSettle();
       expect(find.text('Please enter a task title'), findsOneWidget);
 
-      // Enter a valid title and tap Save to add the task.
-      await tester.enterText(find.byType(TextField).first, 'Read Flutter docs');
+      // Enter a title, optional description, and select High priority.
+      await tester.enterText(find.byType(TextField).at(0), 'Read Flutter docs');
+      await tester.enterText(
+        find.byType(TextField).at(1),
+        'Review Riverpod 3 providers',
+      );
+      await tester.tap(find.text('High'));
       await tester.tap(find.text('Save'));
       await tester.pumpAndSettle();
 
       expect(find.text('Read Flutter docs'), findsOneWidget);
+      expect(find.text('Review Riverpod 3 providers'), findsOneWidget);
       expect(find.text('3 of 6 tasks done'), findsOneWidget);
       expect(find.text('50%'), findsOneWidget);
+
+      // Edit the newly added task's title and description.
+      await tester.tap(find.byTooltip('Edit task').first);
+      await tester.pumpAndSettle();
+
+      await tester.enterText(
+        find.byType(TextField).at(0),
+        'Read Flutter & Firebase docs',
+      );
+      await tester.enterText(
+        find.byType(TextField).at(1),
+        'Cover Auth and Firestore rules',
+      );
+      await tester.tap(find.text('Update Task'));
+      await tester.pumpAndSettle();
+
+      expect(find.text('Read Flutter & Firebase docs'), findsOneWidget);
+      expect(find.text('Cover Auth and Firestore rules'), findsOneWidget);
 
       // Swipe left on a completed task to delete it and verify dynamic progress.
       await tester.scrollUntilVisible(
         find.text('30-minute afternoon walk'),
         200,
-        scrollable: find.byType(Scrollable).first,
       );
       await tester.pumpAndSettle();
       await tester.drag(
@@ -58,9 +123,8 @@ void main() {
 
       expect(find.text('30-minute afternoon walk'), findsNothing);
       await tester.scrollUntilVisible(
-        find.text("Today's Progress"),
+        find.text('2 of 5 tasks done'),
         -200,
-        scrollable: find.byType(Scrollable).first,
       );
       await tester.pumpAndSettle();
       expect(find.text('2 of 5 tasks done'), findsOneWidget);

@@ -1,0 +1,139 @@
+rules_version = '2';
+
+// ===============================================================
+// Assumed Data Model
+// ===============================================================
+//
+// This security rules file assumes the following data structure:
+//
+// Collection: users/{userId}/tasks
+// Document ID: {taskId}
+// Fields:
+//   - title: string (required, 1..200 chars) - Task title
+//   - description: string (required, 0..1000 chars) - Task description
+//   - category: string (required, one of 'work', 'personal', 'health', 'errands') - Task category
+//   - priority: string (required, one of 'low', 'medium', 'high') - Task priority
+//   - dueDate: string or null (optional, ISO-8601 date string, max 40 chars if string) - Optional due date
+//   - dueTime: string (required, 1..60 chars) - Human-readable due time label
+//   - isCompleted: bool (required) - Completion status
+//   - createdAt: timestamp (required, server timestamp on create, immutable on update) - Creation timestamp
+//
+// ===============================================================
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // ===============================================================
+    // Helper Functions
+    // ===============================================================
+
+    // Check if the user is authenticated
+    function isAuthenticated() {
+      return request.auth != null;
+    }
+
+    // Check if the authenticated user owns the path's userId
+    function isOwner(userId) {
+      return isAuthenticated() && request.auth.uid == userId;
+    }
+
+    // Validate required fields exist
+    function hasRequiredFields(fields) {
+      return request.resource.data.keys().hasAll(fields);
+    }
+
+    // Validate that the document contains only the allowed fields
+    function hasOnlyAllowedFields(fields) {
+      return request.resource.data.keys().hasOnly(fields);
+    }
+
+    // Validate string type and length bounds
+    function validStringLength(field, minLen, maxLen) {
+      return request.resource.data[field] is string &&
+             request.resource.data[field].size() >= minLen &&
+             request.resource.data[field].size() <= maxLen;
+    }
+
+    // Validate optional nullable ISO-8601 date string (YYYY-MM-DD or full ISO-8601 timestamp)
+    function isValidOptionalNullableDateString(data, field, maxLen) {
+      return !(field in data) ||
+             data[field] == null ||
+             (data[field] is string &&
+              data[field].size() <= maxLen &&
+              data[field].matches("^\\d{4}-\\d{2}-\\d{2}(T\\d{2}:\\d{2}:\\d{2}(\\.\\d+)?(Z|[+-]\\d{2}:\\d{2})?)?$"));
+    }
+
+    // Validate that immutable fields have not changed on update
+    function areImmutableFieldsUnchanged(fields) {
+      return !request.resource.data.diff(resource.data).affectedKeys().hasAny(fields);
+    }
+
+    // ===============================================================
+    // Domain Validators
+    // ===============================================================
+
+    function isValidTask(data) {
+      let allowedFields = [
+        'title',
+        'description',
+        'category',
+        'priority',
+        'dueDate',
+        'dueTime',
+        'isCompleted',
+        'createdAt'
+      ];
+      let requiredFields = [
+        'title',
+        'description',
+        'category',
+        'priority',
+        'dueTime',
+        'isCompleted',
+        'createdAt'
+      ];
+      let validCategories = ['work', 'personal', 'health', 'errands'];
+      let validPriorities = ['low', 'medium', 'high'];
+
+      return hasOnlyAllowedFields(allowedFields) &&
+             hasRequiredFields(requiredFields) &&
+             validStringLength('title', 1, 200) &&
+             validStringLength('description', 0, 1000) &&
+             data.category is string &&
+             data.category in validCategories &&
+             data.priority is string &&
+             data.priority in validPriorities &&
+             isValidOptionalNullableDateString(data, 'dueDate', 40) &&
+             validStringLength('dueTime', 1, 60) &&
+             data.isCompleted is bool &&
+             data.createdAt is timestamp;
+    }
+
+    // ===============================================================
+    // Collection Rules
+    // ===============================================================
+
+    match /users/{userId}/tasks/{taskId} {
+      // Only the owning authenticated user can read their tasks
+      allow read: if isOwner(userId);
+
+      // Only the owning authenticated user can create a valid task with server timestamp
+      allow create: if isOwner(userId) &&
+                       isValidTask(request.resource.data) &&
+                       request.resource.data.createdAt == request.time;
+
+      // Only the owning authenticated user can update their task while preserving schema and createdAt
+      allow update: if isOwner(userId) &&
+                       isValidTask(request.resource.data) &&
+                       areImmutableFieldsUnchanged(['createdAt']);
+
+      // Only the owning authenticated user can delete their tasks
+      allow delete: if isOwner(userId);
+    }
+
+    // Default deny all other paths
+    match /{document=**} {
+      allow read, write: if false;
+    }
+  }
+}

@@ -2,6 +2,8 @@ import 'package:flutter/cupertino.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:taskflow/core/theme/app_theme.dart';
+import 'package:taskflow/features/auth/presentation/providers/auth_provider.dart';
+import 'package:taskflow/features/home/domain/task_item.dart';
 import 'package:taskflow/features/home/presentation/providers/home_tasks_provider.dart';
 import 'package:taskflow/features/home/presentation/widgets/add_task_sheet.dart';
 import 'package:taskflow/features/home/presentation/widgets/greeting_header.dart';
@@ -13,7 +15,7 @@ import 'package:taskflow/features/home/presentation/widgets/today_progress_card.
 class HomeScreen extends ConsumerWidget {
   const HomeScreen({super.key});
 
-  void _openAddTaskSheet(BuildContext context) {
+  void _openTaskSheet(BuildContext context, {TaskItem? initialTask}) {
     showModalBottomSheet<void>(
       context: context,
       isScrollControlled: true,
@@ -21,7 +23,7 @@ class HomeScreen extends ConsumerWidget {
       shape: const RoundedRectangleBorder(
         borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
       ),
-      builder: (_) => const AddTaskSheet(),
+      builder: (_) => AddTaskSheet(initialTask: initialTask),
     );
   }
 
@@ -42,18 +44,14 @@ class HomeScreen extends ConsumerWidget {
                   title: 'Upcoming',
                   subtitle: 'Scheduled tasks will appear here next.',
                 ),
-              _ => const _ComingSoonView(
-                  icon: CupertinoIcons.slider_horizontal_3,
-                  title: 'Settings',
-                  subtitle: 'Account & Firebase sync settings coming soon.',
-                ),
+              _ => const _SettingsTabContent(),
             },
           ),
         ),
       ),
       floatingActionButton: selectedIndex == 0
           ? FloatingActionButton.extended(
-              onPressed: () => _openAddTaskSheet(context),
+              onPressed: () => _openTaskSheet(context),
               shape: RoundedRectangleBorder(
                 borderRadius: BorderRadius.circular(18),
               ),
@@ -173,6 +171,19 @@ class _TodayTabContent extends ConsumerWidget {
               onToggle: () {
                 ref.read(homeTasksProvider.notifier).toggleTask(task.id);
               },
+              onEdit: () {
+                showModalBottomSheet<void>(
+                  context: context,
+                  isScrollControlled: true,
+                  backgroundColor: AppTheme.background,
+                  shape: const RoundedRectangleBorder(
+                    borderRadius: BorderRadius.vertical(
+                      top: Radius.circular(24),
+                    ),
+                  ),
+                  builder: (_) => AddTaskSheet(initialTask: task),
+                );
+              },
               onDelete: () {
                 ref.read(homeTasksProvider.notifier).deleteTask(task.id);
               },
@@ -233,6 +244,100 @@ class _ComingSoonView extends StatelessWidget {
           ],
         ),
       ),
+    );
+  }
+}
+
+class _SettingsTabContent extends ConsumerWidget {
+  const _SettingsTabContent();
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final user = ref.watch(authStateProvider).asData?.value;
+
+    return ListView(
+      padding: const EdgeInsets.fromLTRB(20, 24, 20, 40),
+      children: [
+        const Text(
+          'Settings',
+          style: TextStyle(
+            fontSize: 30,
+            fontWeight: FontWeight.w700,
+            letterSpacing: -0.7,
+            color: AppTheme.textPrimary,
+          ),
+        ),
+        const SizedBox(height: 20),
+        Container(
+          padding: const EdgeInsets.all(18),
+          decoration: BoxDecoration(
+            color: AppTheme.surfaceSecondary,
+            borderRadius: BorderRadius.circular(18),
+            border: Border.all(color: AppTheme.cardBorder),
+          ),
+          child: Row(
+            children: [
+              CircleAvatar(
+                radius: 24,
+                backgroundColor: AppTheme.appleBlue.withValues(alpha: 0.14),
+                backgroundImage:
+                    user?.photoURL != null ? NetworkImage(user!.photoURL!) : null,
+                child: user?.photoURL == null
+                    ? const Icon(
+                        CupertinoIcons.person_fill,
+                        color: AppTheme.appleBlue,
+                      )
+                    : null,
+              ),
+              const SizedBox(width: 14),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      user?.displayName ?? 'Signed-in User',
+                      style: const TextStyle(
+                        fontSize: 16,
+                        fontWeight: FontWeight.w600,
+                        color: AppTheme.textPrimary,
+                      ),
+                    ),
+                    const SizedBox(height: 2),
+                    Text(
+                      user?.email ?? 'Synced with Cloud Firestore',
+                      style: const TextStyle(
+                        fontSize: 13,
+                        color: AppTheme.textSecondary,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ],
+          ),
+        ),
+        const SizedBox(height: 20),
+        SizedBox(
+          height: 50,
+          child: OutlinedButton.icon(
+            onPressed: () async {
+              await ref.read(authServiceProvider).signOut();
+            },
+            style: OutlinedButton.styleFrom(
+              foregroundColor: Colors.red,
+              side: BorderSide(color: Colors.red.withValues(alpha: 0.3)),
+              shape: RoundedRectangleBorder(
+                borderRadius: BorderRadius.circular(14),
+              ),
+            ),
+            icon: const Icon(CupertinoIcons.square_arrow_right),
+            label: const Text(
+              'Sign Out',
+              style: TextStyle(fontWeight: FontWeight.w600),
+            ),
+          ),
+        ),
+      ],
     );
   }
 }
