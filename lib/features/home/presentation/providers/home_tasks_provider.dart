@@ -189,7 +189,60 @@ class HomeTasksNotifier extends Notifier<List<TaskItem>> {
       );
     }
   }
+
+  /// Removes all completed tasks from the list.
+  void clearCompletedTasks() {
+    final completedIds = [
+      for (final task in state)
+        if (task.isCompleted) task.id,
+    ];
+    if (completedIds.isEmpty) return;
+
+    state = [
+      for (final task in state)
+        if (!task.isCompleted) task,
+    ];
+
+    _persistLocalIfSignedOut();
+
+    final uid = _activeUid;
+    if (uid != null) {
+      final repo = ref.read(firestoreTasksRepositoryProvider);
+      for (final id in completedIds) {
+        unawaited(repo.deleteTask(uid, id));
+      }
+    }
+  }
+
+  /// Restores the initial sample tasks when signed out (or adds them in local mode).
+  void resetSampleTasks() {
+    state = sampleTodayTasks;
+    _persistLocalIfSignedOut();
+
+    final uid = _activeUid;
+    if (uid != null) {
+      final repo = ref.read(firestoreTasksRepositoryProvider);
+      for (final task in sampleTodayTasks) {
+        unawaited(repo.addTask(uid, task));
+      }
+    }
+  }
 }
+
+/// Controls whether completed tasks are displayed in the Today list.
+class ShowCompletedTasksNotifier extends Notifier<bool> {
+  @override
+  bool build() => true;
+
+  void setVisible(bool value) {
+    state = value;
+  }
+}
+
+final showCompletedTasksProvider =
+    NotifierProvider<ShowCompletedTasksNotifier, bool>(
+  ShowCompletedTasksNotifier.new,
+);
 
 /// Provides the reactive list of today's tasks.
 final homeTasksProvider = NotifierProvider<HomeTasksNotifier, List<TaskItem>>(

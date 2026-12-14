@@ -39,17 +39,15 @@ class HomeScreen extends ConsumerWidget {
             constraints: const BoxConstraints(maxWidth: 640),
             child: switch (selectedIndex) {
               0 => const _TodayTabContent(),
-              1 => const _ComingSoonView(
-                  icon: CupertinoIcons.calendar,
-                  title: 'Upcoming',
-                  subtitle: 'Scheduled tasks will appear here next.',
+              1 => _UpcomingTabContent(
+                  onScheduleTask: () => _openTaskSheet(context),
                 ),
               _ => const _SettingsTabContent(),
             },
           ),
         ),
       ),
-      floatingActionButton: selectedIndex == 0
+      floatingActionButton: selectedIndex != 2
           ? FloatingActionButton.extended(
               onPressed: () => _openTaskSheet(context),
               shape: RoundedRectangleBorder(
@@ -110,7 +108,11 @@ class _TodayTabContent extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final tasks = ref.watch(homeTasksProvider);
+    final allTasks = ref.watch(homeTasksProvider);
+    final showCompleted = ref.watch(showCompletedTasksProvider);
+    final tasks = showCompleted
+        ? allTasks
+        : allTasks.where((t) => !t.isCompleted).toList();
     final progress = ref.watch(todayProgressProvider);
     final now = DateTime.now();
 
@@ -195,55 +197,143 @@ class _TodayTabContent extends ConsumerWidget {
   }
 }
 
-class _ComingSoonView extends StatelessWidget {
-  const _ComingSoonView({
-    required this.icon,
-    required this.title,
-    required this.subtitle,
-  });
+class _UpcomingTabContent extends ConsumerWidget {
+  const _UpcomingTabContent({required this.onScheduleTask});
 
-  final IconData icon;
-  final String title;
-  final String subtitle;
+  final VoidCallback onScheduleTask;
 
   @override
-  Widget build(BuildContext context) {
-    return Center(
-      child: Padding(
-        padding: const EdgeInsets.all(32),
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
+  Widget build(BuildContext context, WidgetRef ref) {
+    final tasks = ref.watch(homeTasksProvider);
+    final scheduled = tasks.where((t) => t.dueDate != null).toList()
+      ..sort((a, b) => a.dueDate!.compareTo(b.dueDate!));
+    final unscheduledPending =
+        tasks.where((t) => t.dueDate == null && !t.isCompleted).toList();
+
+    return ListView(
+      padding: const EdgeInsets.fromLTRB(20, 24, 20, 100),
+      children: [
+        Row(
+          mainAxisAlignment: MainAxisAlignment.spaceBetween,
           children: [
-            Container(
-              width: 64,
-              height: 64,
-              decoration: BoxDecoration(
-                color: AppTheme.surfaceSecondary,
-                borderRadius: BorderRadius.circular(18),
-              ),
-              child: Icon(icon, size: 30, color: AppTheme.appleBlue),
-            ),
-            const SizedBox(height: 16),
-            Text(
-              title,
-              style: const TextStyle(
-                fontSize: 22,
+            const Text(
+              'Upcoming',
+              style: TextStyle(
+                fontSize: 30,
                 fontWeight: FontWeight.w700,
+                letterSpacing: -0.7,
                 color: AppTheme.textPrimary,
               ),
             ),
-            const SizedBox(height: 6),
-            Text(
-              subtitle,
-              textAlign: TextAlign.center,
-              style: const TextStyle(
+            TextButton.icon(
+              onPressed: onScheduleTask,
+              icon: const Icon(CupertinoIcons.calendar_badge_plus, size: 18),
+              label: const Text('Schedule'),
+            ),
+          ],
+        ),
+        const SizedBox(height: 6),
+        const Text(
+          'Tasks with a due date and pending items',
+          style: TextStyle(
+            fontSize: 14,
+            color: AppTheme.textSecondary,
+          ),
+        ),
+        const SizedBox(height: 22),
+        const Text(
+          'Scheduled by Date',
+          style: TextStyle(
+            fontSize: 17,
+            fontWeight: FontWeight.w700,
+            color: AppTheme.textPrimary,
+          ),
+        ),
+        const SizedBox(height: 12),
+        if (scheduled.isEmpty)
+          Container(
+            padding: const EdgeInsets.all(20),
+            decoration: BoxDecoration(
+              color: AppTheme.surfaceSecondary,
+              borderRadius: BorderRadius.circular(16),
+              border: Border.all(color: AppTheme.cardBorder),
+            ),
+            child: const Text(
+              'No tasks with a specific due date yet. Tap "Schedule" or "New Task" and pick a due date.',
+              style: TextStyle(
                 fontSize: 14,
                 color: AppTheme.textSecondary,
               ),
             ),
+          )
+        else
+          for (final task in scheduled) ...[
+            TaskCard(
+              task: task,
+              onToggle: () {
+                ref.read(homeTasksProvider.notifier).toggleTask(task.id);
+              },
+              onEdit: () {
+                showModalBottomSheet<void>(
+                  context: context,
+                  isScrollControlled: true,
+                  backgroundColor: AppTheme.background,
+                  shape: const RoundedRectangleBorder(
+                    borderRadius: BorderRadius.vertical(
+                      top: Radius.circular(24),
+                    ),
+                  ),
+                  builder: (_) => AddTaskSheet(initialTask: task),
+                );
+              },
+              onDelete: () {
+                ref.read(homeTasksProvider.notifier).deleteTask(task.id);
+              },
+            ),
+            const SizedBox(height: 12),
           ],
+        const SizedBox(height: 24),
+        Text(
+          'Pending Anytime (${unscheduledPending.length})',
+          style: const TextStyle(
+            fontSize: 17,
+            fontWeight: FontWeight.w700,
+            color: AppTheme.textPrimary,
+          ),
         ),
-      ),
+        const SizedBox(height: 12),
+        if (unscheduledPending.isEmpty)
+          const Text(
+            'All unscheduled tasks are complete!',
+            style: TextStyle(fontSize: 14, color: AppTheme.textSecondary),
+          )
+        else
+          for (final task in unscheduledPending) ...[
+            TaskCard(
+              task: task,
+              onToggle: () {
+                ref.read(homeTasksProvider.notifier).toggleTask(task.id);
+              },
+              onEdit: () {
+                showModalBottomSheet<void>(
+                  context: context,
+                  isScrollControlled: true,
+                  backgroundColor: AppTheme.background,
+                  shape: const RoundedRectangleBorder(
+                    borderRadius: BorderRadius.vertical(
+                      top: Radius.circular(24),
+                    ),
+                  ),
+                  builder: (_) => AddTaskSheet(initialTask: task),
+                );
+              },
+              onDelete: () {
+                ref.read(homeTasksProvider.notifier).deleteTask(task.id);
+              },
+            ),
+            const SizedBox(height: 12),
+          ],
+      ],
     );
   }
 }
@@ -254,6 +344,9 @@ class _SettingsTabContent extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final user = ref.watch(authStateProvider).asData?.value;
+    final showCompleted = ref.watch(showCompletedTasksProvider);
+    final tasks = ref.watch(homeTasksProvider);
+    final completedCount = tasks.where((t) => t.isCompleted).length;
 
     return ListView(
       padding: const EdgeInsets.fromLTRB(20, 24, 20, 40),
@@ -295,7 +388,7 @@ class _SettingsTabContent extends ConsumerWidget {
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
                     Text(
-                      user?.displayName ?? 'Signed-in User',
+                      user?.displayName ?? 'Local Device Mode',
                       style: const TextStyle(
                         fontSize: 16,
                         fontWeight: FontWeight.w600,
@@ -304,7 +397,7 @@ class _SettingsTabContent extends ConsumerWidget {
                     ),
                     const SizedBox(height: 2),
                     Text(
-                      user?.email ?? 'Synced with Cloud Firestore',
+                      user?.email ?? 'Tasks saved locally on this device',
                       style: const TextStyle(
                         fontSize: 13,
                         color: AppTheme.textSecondary,
@@ -317,26 +410,126 @@ class _SettingsTabContent extends ConsumerWidget {
           ),
         ),
         const SizedBox(height: 20),
-        SizedBox(
-          height: 50,
-          child: OutlinedButton.icon(
-            onPressed: () async {
-              await ref.read(authServiceProvider).signOut();
-            },
-            style: OutlinedButton.styleFrom(
-              foregroundColor: Colors.red,
-              side: BorderSide(color: Colors.red.withValues(alpha: 0.3)),
-              shape: RoundedRectangleBorder(
-                borderRadius: BorderRadius.circular(14),
+        Container(
+          decoration: BoxDecoration(
+            borderRadius: BorderRadius.circular(18),
+            border: Border.all(color: AppTheme.cardBorder),
+          ),
+          child: Material(
+            color: AppTheme.surfaceSecondary,
+            borderRadius: BorderRadius.circular(18),
+            clipBehavior: Clip.antiAlias,
+            child: Column(
+            children: [
+              SwitchListTile.adaptive(
+                title: const Text(
+                  'Show completed tasks',
+                  style: TextStyle(
+                    fontSize: 15,
+                    fontWeight: FontWeight.w600,
+                    color: AppTheme.textPrimary,
+                  ),
+                ),
+                subtitle: const Text(
+                  'Display finished items in Today’s Tasks',
+                  style: TextStyle(fontSize: 13, color: AppTheme.textSecondary),
+                ),
+                value: showCompleted,
+                activeTrackColor: AppTheme.appleBlue,
+                onChanged: (value) {
+                  ref
+                      .read(showCompletedTasksProvider.notifier)
+                      .setVisible(value);
+                },
               ),
-            ),
-            icon: const Icon(CupertinoIcons.square_arrow_right),
-            label: const Text(
-              'Sign Out',
-              style: TextStyle(fontWeight: FontWeight.w600),
-            ),
+              const Divider(height: 1, color: AppTheme.cardBorder),
+              ListTile(
+                leading: const Icon(
+                  CupertinoIcons.trash,
+                  color: AppTheme.appleOrange,
+                ),
+                title: const Text(
+                  'Clear completed tasks',
+                  style: TextStyle(
+                    fontSize: 15,
+                    fontWeight: FontWeight.w600,
+                    color: AppTheme.textPrimary,
+                  ),
+                ),
+                subtitle: Text(
+                  '$completedCount completed task(s)',
+                  style: const TextStyle(
+                    fontSize: 13,
+                    color: AppTheme.textSecondary,
+                  ),
+                ),
+                onTap: completedCount == 0
+                    ? null
+                    : () {
+                        ref
+                            .read(homeTasksProvider.notifier)
+                            .clearCompletedTasks();
+                        ScaffoldMessenger.of(context).showSnackBar(
+                          const SnackBar(
+                            content: Text('Cleared completed tasks'),
+                          ),
+                        );
+                      },
+              ),
+              const Divider(height: 1, color: AppTheme.cardBorder),
+              ListTile(
+                leading: const Icon(
+                  CupertinoIcons.arrow_counterclockwise,
+                  color: AppTheme.appleBlue,
+                ),
+                title: const Text(
+                  'Restore sample tasks',
+                  style: TextStyle(
+                    fontSize: 15,
+                    fontWeight: FontWeight.w600,
+                    color: AppTheme.textPrimary,
+                  ),
+                ),
+                subtitle: const Text(
+                  'Reset list to the default demo tasks',
+                  style: TextStyle(fontSize: 13, color: AppTheme.textSecondary),
+                ),
+                onTap: () {
+                  ref.read(homeTasksProvider.notifier).resetSampleTasks();
+                  ScaffoldMessenger.of(context).showSnackBar(
+                    const SnackBar(
+                      content: Text('Sample tasks restored'),
+                    ),
+                  );
+                },
+              ),
+            ],
+          ),
           ),
         ),
+        if (user != null) ...[
+          const SizedBox(height: 20),
+          SizedBox(
+            height: 50,
+            child: OutlinedButton.icon(
+              onPressed: () async {
+                await ref.read(authServiceProvider).signOut();
+              },
+              style: OutlinedButton.styleFrom(
+                foregroundColor: Colors.red,
+                side: BorderSide(color: Colors.red.withValues(alpha: 0.3)),
+                shape: RoundedRectangleBorder(
+                  borderRadius: BorderRadius.circular(14),
+                ),
+              ),
+              icon: const Icon(CupertinoIcons.square_arrow_right),
+              label: const Text(
+                'Sign Out',
+                style: TextStyle(fontWeight: FontWeight.w600),
+              ),
+            ),
+          ),
+        ],
       ],
     );
   }

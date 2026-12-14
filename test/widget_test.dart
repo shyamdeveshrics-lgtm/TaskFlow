@@ -131,4 +131,33 @@ void main() {
       expect(find.text('40%'), findsOneWidget);
     },
   );
+
+  testWidgets(
+    'Upcoming and Settings tabs display scheduled tasks and working settings controls',
+    (WidgetTester tester) async {
+      await tester.pumpWidget(
+        ProviderScope(
+          overrides: [
+            authStateProvider.overrideWith((ref) => Stream.value(null)),
+          ],
+          child: const TaskFlowApp(firebaseConfigured: false),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      // Switch to Upcoming tab.
+      await tester.tap(find.text('Upcoming'));
+      await tester.pumpAndSettle();
+      expect(find.text('Scheduled by Date'), findsOneWidget);
+      expect(find.text('Pending Anytime (3)'), findsOneWidget);
+
+      // Switch to Settings tab.
+      await tester.tap(find.text('Settings'));
+      await tester.pumpAndSettle();
+      expect(find.text('Local Device Mode'), findsOneWidget);
+      expect(find.text('Show completed tasks'), findsOneWidget);
+      expect(find.text('Clear completed tasks'), findsOneWidget);
+      expect(find.text('Restore sample tasks'), findsOneWidget);
+    },
+  );
 }
